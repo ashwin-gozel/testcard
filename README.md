@@ -52,20 +52,24 @@
   <div id="metricsContainer" class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-4"></div>
 
   <!-- Charts Section -->
-  <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+  <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 gap-4">
+    <div class="rounded-2xl border border-blue-500 p-4 bg-white flex flex-col items-center">
+      <h3 class="text-base font-semibold mb-2 text-gray-800 text-center">Production</h3>
+      <div class="w-full h-64">
+        <canvas id="productionChart"></canvas>
+      </div>
+    </div>
     <div class="rounded-2xl border border-blue-500 p-4 bg-white flex flex-col items-center">
       <h3 class="text-base font-semibold mb-2 text-gray-800 text-center">Attendance</h3>
-      <div class="w-40 h-40">
+      <div class="w-full h-64">
         <canvas id="attendanceChart"></canvas>
       </div>
-      <div id="attendanceText" class="text-center font-bold text-gray-800 mt-2"></div>
     </div>
     <div class="rounded-2xl border border-blue-500 p-4 bg-white flex flex-col items-center">
       <h3 class="text-base font-semibold mb-2 text-gray-800 text-center">Quality</h3>
-      <div class="w-40 h-40">
+      <div class="w-full h-64">
         <canvas id="qualityChart"></canvas>
       </div>
-      <div id="qualityText" class="text-center font-bold text-gray-800 mt-2"></div>
     </div>
     <div class="rounded-2xl border border-blue-500 p-4 bg-white flex flex-col items-center">
       <h3 class="text-base font-semibold mb-2 text-gray-800 text-center">PKT</h3>
@@ -95,9 +99,8 @@
 
 <script>
 let rawData = [];
-let attendanceChart, qualityChart, pktChart;
+let productionChart, attendanceChart, qualityChart, pktChart;
 
-// Event listeners added only once
 document.getElementById('fileInput').addEventListener('change', handleFile);
 document.getElementById('downloadBtn').addEventListener('click', downloadDashboard);
 document.getElementById('userSelect').addEventListener('change', updateDashboard);
@@ -183,9 +186,13 @@ function updateMetrics(data){
   const metrics=['Production','Quality','Attendance','Escalations','Compliance','PKT'];
   metrics.forEach(m=>{
     let val;
-    if(['Attendance','Quality','PKT'].includes(m)){
+    if(m === 'Production'){ // Show as number
+      val = data.reduce((sum,d)=>sum+(Number(d[m]||0)),0);
+    } else if(['Attendance','Quality','PKT'].includes(m)){ // Show as percentage
       val = (data.reduce((sum,d)=>sum+(Number(d[m]||0)*100),0)/data.length).toFixed(1)+'%';
-    } else val = data.reduce((sum,d)=>sum+(Number(d[m]||0)),0);
+    } else { // Sum for other numeric fields
+      val = data.reduce((sum,d)=>sum+(Number(d[m]||0)),0);
+    }
     const card=document.createElement('div');
     card.className="rounded-2xl p-4 flex flex-col justify-between border border-blue-500 bg-white";
     card.innerHTML=`<div class="text-gray-700 text-sm font-semibold">${m}</div><div class="text-2xl font-bold mt-2">${val}</div>`;
@@ -193,78 +200,109 @@ function updateMetrics(data){
   });
 }
 
+
 function updateCharts(data){
-  const avg = (field) => data.length>0 ? (data.reduce((s,d)=>s+(Number(d[field]||0)*100),0)/data.length).toFixed(1) : 0;
   const occupied = '#03befc';
   const notOccupied = '#b3e5fc';
-
-  // Attendance Pie Chart
-  const ctxAtt=document.getElementById('attendanceChart').getContext('2d');
-  if(attendanceChart) attendanceChart.destroy();
-  attendanceChart=new Chart(ctxAtt,{
-    type:'pie',
-    data:{
-      labels:['Achieved','Remaining'],
-      datasets:[{data:[avg('Attendance'),100-avg('Attendance')],backgroundColor:[occupied,notOccupied]}]
-    },
-    plugins:[ChartDataLabels],
-    options:{
-      plugins:{
-        legend:{display:false},
-        datalabels:{
-          color:'#000', font:{weight:'bold',size:16},
-          formatter:(v,ctx)=> ctx.dataIndex===0? v+'%' : ''
-        }
-      }
-    }
-  });
-  document.getElementById('attendanceText').textContent = `Attendance ${avg('Attendance')}%`;
-
-  // Quality Donut Chart
-  const ctxQual=document.getElementById('qualityChart').getContext('2d');
-  if(qualityChart) qualityChart.destroy();
-  qualityChart=new Chart(ctxQual,{
-    type:'doughnut',
-    data:{
-      labels:['Achieved','Remaining'],
-      datasets:[{data:[avg('Quality'),100-avg('Quality')],backgroundColor:[occupied,notOccupied]}]
-    },
-    plugins:[ChartDataLabels],
-    options:{
-      cutout:'60%',
-      plugins:{
-        legend:{display:false},
-        datalabels:{
-          color:'#000', font:{weight:'bold',size:16},
-          formatter:(v,ctx)=> ctx.dataIndex===0? v+'%' : ''
-        }
-      }
-    }
-  });
-  document.getElementById('qualityText').textContent = `Quality ${avg('Quality')}%`;
-
-  // PKT Stacked Bar Chart (larger)
-  const ctxPkt=document.getElementById('pktChart').getContext('2d');
-  if(pktChart) pktChart.destroy();
   const labels = data.map(d => d.Month);
-  const values = data.map(d=>Number(d.PKT||0)*100);
-  const remaining = values.map(v=>100-v);
-  pktChart=new Chart(ctxPkt,{
+
+  const getValues = (field) => {
+    const values = data.map(d => Number(d[field]||0)*100);
+    const remaining = values.map(v => 100-v);
+    return {values, remaining};
+  };
+
+  if(productionChart) productionChart.destroy();
+  if(attendanceChart) attendanceChart.destroy();
+  if(qualityChart) qualityChart.destroy();
+  if(pktChart) pktChart.destroy();
+
+  // Production
+  // Production chart (numbers, not percentage)
+const ctxProd = document.getElementById('productionChart').getContext('2d');
+const prodValues = data.map(d => Number(d['Production'] || 0));
+
+if(productionChart) productionChart.destroy();
+
+productionChart = new Chart(ctxProd, {
+  type: 'bar',
+  data: {
+    labels: labels,
+    datasets: [{
+      label: 'Production',
+      data: prodValues,
+      backgroundColor: '#03befc'
+    }]
+  },
+  plugins: [ChartDataLabels],
+  options: {
+    plugins: {
+      legend: { display: false },
+      datalabels: {
+        color: '#000',
+        font: { weight: 'bold' },
+        formatter: (value) => value
+      }
+    },
+    scales: {
+      y: { beginAtZero: true } // Let it auto-scale based on your numbers
+    }
+  }
+});
+  // Attendance
+  const ctxAtt = document.getElementById('attendanceChart').getContext('2d');
+  const attData = getValues('Attendance');
+  attendanceChart = new Chart(ctxAtt,{
     type:'bar',
     data:{
-      labels:labels,
+      labels: labels,
       datasets:[
-        {label:'PKT Achieved',data:values,backgroundColor:occupied},
-        {label:'Remaining',data:remaining,backgroundColor:notOccupied}
+        {label:'Achieved', data: attData.values, backgroundColor: occupied},
+        {label:'Remaining', data: attData.remaining, backgroundColor: notOccupied}
       ]
     },
     plugins:[ChartDataLabels],
     options:{
-      plugins:{
-        legend:{display:false},
-        datalabels:{color:'#000', font:{weight:'bold'},formatter:(v,ctx)=>ctx.datasetIndex===0?v+'%':''}
-      },
-      scales:{x:{stacked:true},y:{stacked:true,beginAtZero:true,max:100}}
+      plugins:{legend:{display:false}, datalabels:{color:'#000', font:{weight:'bold'},formatter:(v,ctx)=>ctx.datasetIndex===0?v+'%':''}},
+      scales:{x:{stacked:true}, y:{stacked:true, beginAtZero:true, max:100}}
+    }
+  });
+
+  // Quality
+  const ctxQual = document.getElementById('qualityChart').getContext('2d');
+  const qualData = getValues('Quality');
+  qualityChart = new Chart(ctxQual,{
+    type:'bar',
+    data:{
+      labels: labels,
+      datasets:[
+        {label:'Achieved', data: qualData.values, backgroundColor: occupied},
+        {label:'Remaining', data: qualData.remaining, backgroundColor: notOccupied}
+      ]
+    },
+    plugins:[ChartDataLabels],
+    options:{
+      plugins:{legend:{display:false}, datalabels:{color:'#000', font:{weight:'bold'},formatter:(v,ctx)=>ctx.datasetIndex===0?v+'%':''}},
+      scales:{x:{stacked:true}, y:{stacked:true, beginAtZero:true, max:100}}
+    }
+  });
+
+  // PKT
+  const ctxPkt = document.getElementById('pktChart').getContext('2d');
+  const pktData = getValues('PKT');
+  pktChart = new Chart(ctxPkt,{
+    type:'bar',
+    data:{
+      labels: labels,
+      datasets:[
+        {label:'Achieved', data: pktData.values, backgroundColor: occupied},
+        {label:'Remaining', data: pktData.remaining, backgroundColor: notOccupied}
+      ]
+    },
+    plugins:[ChartDataLabels],
+    options:{
+      plugins:{legend:{display:false}, datalabels:{color:'#000', font:{weight:'bold'},formatter:(v,ctx)=>ctx.datasetIndex===0?v+'%':''}},
+      scales:{x:{stacked:true}, y:{stacked:true, beginAtZero:true, max:100}}
     }
   });
 }
